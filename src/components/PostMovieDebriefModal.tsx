@@ -331,7 +331,7 @@ export const PostMovieDebriefModal: React.FC<PostMovieDebriefModalProps> = ({
                 <div key={f.id} className="p-2.5 rounded-xl bg-[#141417] border border-[#232326] flex items-start justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <span className="font-bold text-[#EC4899]">{cleanUserPseudo(f.pseudo)}</span>
-                    {f.text && <p className="text-gray-200 break-words mt-0.5">{f.text}</p>}
+                    {f.text && <p className="text-white break-words mt-0.5">{f.text}</p>}
                   </div>
                   <span className="inline-flex items-center gap-1 text-amber-400 text-[11px] font-mono shrink-0">
                     <Star className="w-3 h-3 fill-current" />
