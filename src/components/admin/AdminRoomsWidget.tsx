@@ -138,7 +138,7 @@ export const AdminRoomsWidget: React.FC<AdminRoomsWidgetProps> = ({
                 {filteredRooms.map((room) => {
                   const isLive = room.statut === 'EN_COURS';
                   const roomParticipants = getRoomParticipants(room.id);
-                  const participantCount = roomParticipants.length > 0 ? roomParticipants.length : 1;
+                  const participantCount = roomParticipants.length > 0 ? roomParticipants.length : (room.participantsCount ?? 1);
 
                   return (
                     <tr key={room.id} className="hover:bg-[#161724] transition-colors">

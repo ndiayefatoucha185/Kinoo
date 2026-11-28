@@ -28,7 +28,7 @@ interface StartOptions {
 
 const CHANNEL = 'debrief';
 const TICK_MS = 2000;
-const STUCK_MS = 12000;
+const STUCK_MS = 30000;
 const HELLO_MS = 5000;
 
 class DebriefCallService {
@@ -158,7 +158,6 @@ class DebriefCallService {
         const last = this.lastHello.get(p.id) || 0;
         if (Date.now() - last > HELLO_MS) {
           this.lastHello.set(p.id, Date.now());
-          if (pc) this.closePc(p.id);
           this.send(p.id, { type: 'HELLO' });
         }
       }

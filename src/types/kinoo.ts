@@ -115,6 +115,8 @@ export interface ContentSource {
 }
 
 export interface Room {
+  /** Renseigné par l'administration : personnes réunies dans la salle */
+  participantsCount?: number;
   id: string;
   codePublic: string;
   nom: string;

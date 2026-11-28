@@ -3,7 +3,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/index.js';
 import { users, rooms, participations, messages, reports, tickets, transactions, auditLogs, catalogItems, advertisements, monthlyRoomCreations, moderationArchives, contacts, scheduledSessions, privateMessages } from '../src/db/schema.js';
-import { eq, desc, and, or, isNull, lte, gte, sql } from 'drizzle-orm';
+import { eq, desc, and, or, isNull, lte, gte, sql, inArray } from 'drizzle-orm';
 import {
   authenticate,
   optionalAuth,
@@ -1629,7 +1629,27 @@ apiRouter.get(
         .orderBy(desc(rooms.dateCreation))
         .limit(limit)
         .offset(offset);
-      res.json(roomList.map(toPublicRoom));
+      // Nombre de personnes réunies par salle (en ligne pour une salle en direct, total des présents sinon)
+      const counts = new Map<string, { total: number; online: number }>();
+      if (roomList.length > 0) {
+        const rows = await db
+          .select({
+            roomId: participations.roomId,
+            total: sql<number>`count(*)::int`,
+            online: sql<number>`count(*) filter (where ${participations.estEnLigne})::int`,
+          })
+          .from(participations)
+          .where(inArray(participations.roomId, roomList.map((r) => r.id)))
+          .groupBy(participations.roomId);
+        rows.forEach((r) => counts.set(r.roomId, { total: r.total, online: r.online }));
+      }
+      res.json(
+        roomList.map((r) => {
+          const c = counts.get(r.id);
+          const live = r.statut === 'EN_COURS';
+          return { ...toPublicRoom(r), participantsCount: c ? (live ? Math.max(c.online, 1) : c.total) : undefined };
+        })
+      );
     } catch (error) {
       console.error('[API] Erreur liste salles admin:', error);
       res.status(500).json({ error: 'Erreur lors de la récupération des salles.' });
@@ -2450,6 +2470,8 @@ apiRouter.get('/webrtc/ice-servers', rateLimitAntiSpam, optionalAuth, async (req
   // Serveur TURN géré (Coturn, Twilio, Metered…) configuré par variables d'environnement.
   // Aucun relais communautaire public n'est utilisé en repli : ses identifiants publics exposeraient le trafic.
   const turnConfigured = Boolean(process.env.TURN_SERVER_URL);
+  // Plusieurs adresses possibles, séparées par des virgules (ex. turn:…:80,turn:…:443?transport=tcp,turns:…:443)
+  const turnUrls = (process.env.TURN_SERVER_URL || '').split(',').map((u) => u.trim()).filter(Boolean);
   if (turnConfigured) {
     if (process.env.TURN_SECRET && !process.env.TURN_USERNAME) {
       // Coturn Ephemeral Credentials (RFC 5766 REST API spec)
@@ -2459,14 +2481,14 @@ apiRouter.get('/webrtc/ice-servers', rateLimitAntiSpam, optionalAuth, async (req
       hmac.update(username);
       const credential = hmac.digest('base64');
       iceServers.push({
-        urls: process.env.TURN_SERVER_URL as string,
+        urls: turnUrls,
         username,
         credential,
       });
     } else {
       // Static TURN credentials
       iceServers.push({
-        urls: process.env.TURN_SERVER_URL as string,
+        urls: turnUrls,
         username: process.env.TURN_USERNAME || '',
         credential: process.env.TURN_SECRET || process.env.TURN_CREDENTIAL || '',
       });

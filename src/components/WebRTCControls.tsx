@@ -74,6 +74,19 @@ export const WebRTCControls: React.FC<WebRTCControlsProps> = ({
     setIsAudioActive(newState);
   };
 
+  // L'élément <video> n'existe qu'une fois la caméra marquée active : on lui branche le flux à ce moment-là
+  useEffect(() => {
+    const v = localVideoRef.current;
+    if (!v) return;
+    if (isVideoActive) {
+      const st = webrtcMesh.getLocalStream();
+      if (st && v.srcObject !== st) v.srcObject = st;
+      void v.play().catch(() => {});
+    } else {
+      v.srcObject = null;
+    }
+  }, [isVideoActive, isJoined]);
+
   const handleToggleVideo = async () => {
     const newState = await webrtcMesh.toggleCamera();
     setIsVideoActive(newState);
