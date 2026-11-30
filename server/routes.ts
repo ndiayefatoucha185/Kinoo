@@ -2434,6 +2434,44 @@ apiRouter.post(
 // 5. WEBRTC STUN/TURN CONFIGURATION
 // ============================================================================
 
+type IceServerEntry = { urls: string | string[]; username?: string; credential?: string };
+let cfTurnCache: { servers: IceServerEntry[]; expiresAt: number } | null = null;
+
+/** Demande à Cloudflare des identifiants TURN temporaires (24 h), gardés 6 h en mémoire. */
+async function getCloudflareTurnServers(): Promise<IceServerEntry[]> {
+  if (cfTurnCache && cfTurnCache.expiresAt > Date.now()) return cfTurnCache.servers;
+  try {
+    const keyId = encodeURIComponent(process.env.CLOUDFLARE_TURN_KEY_ID || '');
+    const resp = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate-ice-servers`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.CLOUDFLARE_TURN_API_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ttl: 86400 }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      console.error('[TURN] Cloudflare a refusé la demande :', resp.status);
+      return [];
+    }
+    const data = (await resp.json()) as { iceServers?: IceServerEntry[] | IceServerEntry };
+    const list = Array.isArray(data.iceServers) ? data.iceServers : data.iceServers ? [data.iceServers] : [];
+    // Les adresses sur le port 53 expirent souvent dans les navigateurs : on les écarte
+    const servers = list
+      .map((e) => {
+        const urls = (Array.isArray(e.urls) ? e.urls : [e.urls]).filter((u) => !/:53(\?|$)/.test(u));
+        return { ...e, urls };
+      })
+      .filter((e) => e.urls.length > 0 && Boolean(e.username)); // on ne garde que l'entrée TURN (le STUN existe déjà)
+    cfTurnCache = { servers, expiresAt: Date.now() + 6 * 3600 * 1000 };
+    return servers;
+  } catch (err) {
+    console.error('[TURN] Cloudflare injoignable :', (err as Error).message);
+    return [];
+  }
+}
+
 apiRouter.get('/webrtc/ice-servers', rateLimitAntiSpam, optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   // Protection contre le scraping et l'abus d'infrastructure TURN WebRTC :
   // Nécessite un compte utilisateur authentifié ou une référence à un salon actif valide (?roomId= ou header x-room-id)
@@ -2469,10 +2507,19 @@ apiRouter.get('/webrtc/ice-servers', rateLimitAntiSpam, optionalAuth, async (req
 
   // Serveur TURN géré (Coturn, Twilio, Metered…) configuré par variables d'environnement.
   // Aucun relais communautaire public n'est utilisé en repli : ses identifiants publics exposeraient le trafic.
-  const turnConfigured = Boolean(process.env.TURN_SERVER_URL);
+  let cfTurnOk = false;
+  // Cloudflare Realtime TURN (1 000 Go gratuits / mois) : identifiants temporaires générés côté serveur
+  if (process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN) {
+    const cf = await getCloudflareTurnServers();
+    if (cf.length) {
+      iceServers.push(...cf);
+      cfTurnOk = true;
+    }
+  }
+  const turnConfigured = cfTurnOk || Boolean(process.env.TURN_SERVER_URL);
   // Plusieurs adresses possibles, séparées par des virgules (ex. turn:…:80,turn:…:443?transport=tcp,turns:…:443)
   const turnUrls = (process.env.TURN_SERVER_URL || '').split(',').map((u) => u.trim()).filter(Boolean);
-  if (turnConfigured) {
+  if (process.env.TURN_SERVER_URL) {
     if (process.env.TURN_SECRET && !process.env.TURN_USERNAME) {
       // Coturn Ephemeral Credentials (RFC 5766 REST API spec)
       const expiry = Math.floor(Date.now() / 1000) + 3600; // 1 heure
@@ -2498,7 +2545,7 @@ apiRouter.get('/webrtc/ice-servers', rateLimitAntiSpam, optionalAuth, async (req
   res.json({
     iceServers,
     turnConfigured,
-    mode: turnConfigured ? 'custom_managed_turn' : 'stun_only',
+    mode: cfTurnOk ? 'cloudflare_turn' : turnConfigured ? 'custom_managed_turn' : 'stun_only',
   });
 });
 
