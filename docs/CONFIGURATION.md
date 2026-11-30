@@ -45,7 +45,7 @@ Sans clé, les e-mails ne partent pas : en développement ils sont seulement sim
 ## 6. Vocal / vidéo des participants (serveur TURN)
 
 Sans serveur TURN, certains réseaux (4G, entreprises) ne peuvent pas établir le vocal. La synchronisation de la vidéo, elle, n'en dépend pas.
-Options : un service géré (Metered, Twilio…) → `TURN_SERVER_URL=`, `TURN_USERNAME=`, `TURN_CREDENTIAL=` ; ou votre propre Coturn → `TURN_SERVER_URL=` et `TURN_SECRET=`.
+Options : Cloudflare Realtime TURN → `CLOUDFLARE_TURN_KEY_ID=` et `CLOUDFLARE_TURN_API_TOKEN=` (créés dans Cloudflare → Realtime → TURN) ; un service géré (Metered, Twilio…) → `TURN_SERVER_URL=`, `TURN_USERNAME=`, `TURN_CREDENTIAL=` ; ou votre propre Coturn → `TURN_SERVER_URL=` et `TURN_SECRET=`.
 
 ## Mise en production
 
